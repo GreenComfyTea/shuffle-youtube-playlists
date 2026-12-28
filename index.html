@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shuffle - YouTube Playlist Randomizer</title>
+  <meta name="description" content="Paste a YouTube playlist link or ID and play every video in a truly random order. No API key, no sign-up." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='1.5' y='5' width='21' height='14' rx='4' fill='%23ff3b3b'/%3E%3Cpath d='M10 9.2v5.6c0 .5.55.8.98.53l4.4-2.8a.62.62 0 0 0 0-1.06l-4.4-2.8a.62.62 0 0 0-.98.53z' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <main class="layout">
+      <section class="player-col">
+        <div class="stage" id="stage">
+          <div class="player-box" id="playerBox">
+            <div id="ytHost"></div>
+            <div class="placeholder" id="placeholder">
+              <div class="placeholder-ico">&#9835;</div>
+              <p>Paste a playlist below and hit <strong>Shuffle</strong>.</p>
+              <p class="muted">Every video plays in a genuinely random order - no repeats bias, no algorithm.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card controls-card">
+          <div class="input-row">
+            <div class="field">
+              <textarea id="playlistInput" rows="2" autocomplete="off" spellcheck="false"
+                        placeholder="Paste playlist links or IDs - one per line...  (Enter = shuffle, Shift+Enter = new line)"></textarea>
+            </div>
+            <button id="shuffleBtn" class="primary-btn">
+              <span class="btn-ico">&#8644;</span> Shuffle
+            </button>
+          </div>
+
+          <div class="action-row">
+            <button id="prevBtn" class="chip-btn" title="Previous (P)" disabled>Prev</button>
+            <button id="playPauseBtn" class="chip-btn" title="Play / pause (Space)" disabled>Play</button>
+            <button id="nextBtn" class="chip-btn" title="Next (N)" disabled>Next</button>
+            <button id="reshuffleBtn" class="chip-btn accent" title="Reshuffle (R)" disabled>Reshuffle</button>
+            <button id="muteBtn" class="chip-btn" title="Mute / unmute (M)">Mute</button>
+          </div>
+
+          <div class="options-row">
+            <label class="opt">
+              <span class="opt-label">Size</span>
+              <select id="sizeSelect">
+                <option value="full">Fit to viewport</option>
+                <option value="width">Fit to width</option>
+                <option value="height">Fit to height</option>
+                <option value="240">Fixed - 240p</option>
+                <option value="360">Fixed - 360p</option>
+                <option value="480">Fixed - 480p</option>
+                <option value="720">Fixed - 720p</option>
+                <option value="1080">Fixed - 1080p</option>
+                <option value="1440">Fixed - 1440p</option>
+                <option value="2160">Fixed - 2160p</option>
+              </select>
+            </label>
+
+            <label class="switch" title="Start playing as soon as a playlist is shuffled">
+              <input type="checkbox" id="autoplayToggle" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span class="switch-label">Autoplay</span>
+            </label>
+
+            <label class="switch" title="Loop the playlist when it reaches the end">
+              <input type="checkbox" id="loopToggle" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span class="switch-label">Loop</span>
+            </label>
+
+          </div>
+
+          <div id="status" class="status" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <aside class="queue-col">
+        <div class="card queue-card">
+          <div class="queue-head">
+            <div class="queue-title">
+              <h2>Queue</h2>
+              <span id="queueCount" class="pill">0</span>
+            </div>
+            <input id="queueFilter" type="text" placeholder="Filter queue..." autocomplete="off" />
+          </div>
+          <div id="nowPlaying" class="now-playing" hidden></div>
+          <ol id="queue" class="queue"></ol>
+          <div id="queueEmpty" class="queue-empty">Your shuffled queue will appear here.</div>
+        </div>
+      </aside>
+    </main>
+
+  </div>
+
+  <div id="loaderHolder" aria-hidden="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

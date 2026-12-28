@@ -1,0 +1,355 @@
+/* Shuffle - YouTube Playlist Randomizer */
+
+:root{
+  /* True grayscale neutrals (R == G == B), tuned for WCAG AA contrast:
+     text/dim/faint all exceed 4.5:1 against the card background, and the
+     borders exceed 3:1 for non-text UI components. */
+  --bg:#0a0a0a; --bg-soft:#161616; --card:#1c1c1c; --card-2:#262626;
+  --border:#767676; --border-soft:#6b6b6b;
+  --text:#f5f5f5; --text-dim:#b3b3b3; --text-faint:#8c8c8c;
+  --accent:#ff3b3b; --accent-2:#ff6b6b; --accent-soft:rgba(255,59,59,.14);
+  --ok:#4cd97b; --err:#ff6b6b;
+  --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  font-size:15px;line-height:1.5;
+}
+/* Fonts scaled up 20% across the UI. */
+body{font-size:18px}
+/* Full-bleed layout: everything spans the viewport with a small side gutter.
+   In fit-to-width mode the page padding is removed entirely so the player
+   touches the viewport edges on all sides. */
+/* The app wrapper carries the 18px side gutter in EVERY size mode, and the
+   cards never carry side margins. In the two-column grid both cards sit
+   exactly on their grid columns and their outer edges line up with the
+   footer. The stage cancels the gutter with an equal negative margin in
+   the full-bleed modes (width/height/full) so the player touches the
+   screen edges. */
+.app{width:100%;max-width:none;margin:0;padding:0 18px 40px}
+body.size-height .app{padding:0 18px 40px}
+/* Full-bleed modes: the stage spans the whole viewport width. In the
+   two-column grid the stage is a grid item whose percentage width would
+   resolve against the (guttered) grid track, so in every full-bleed
+   mode it cancels the app gutter with equal negative side margins.
+   The negative bottom margin keeps an 18px gap below the player,
+   matching the 18px horizontal gap between the cards. */
+body.size-width .stage{margin:0 -18px 18px}
+body.size-height .stage{margin:0 -18px 18px}
+/* Fit-to-viewport: the stage leaves the grid flow (its grid item box
+   collapses) and is absolutely positioned at the top of the page. Its
+   containing block is the full-width .app, so it spans the entire
+   viewport width and touches the left, right and top edges - but unlike
+   position:fixed it scrolls away with the page. */
+body.size-full .stage{
+  position:absolute;
+  top:0;left:0;
+  width:100%;
+  height:100vh;
+  margin:0;
+  z-index:5;
+}
+.controls-card{margin:0}
+.queue-card{margin:0}
+.muted{color:var(--text-dim)}
+
+/* ---------- layout: video full-width on top; below it two columns -
+   controls on the left, queue on the right ---------- */
+.layout{display:block;width:100%}
+/* Wide screens: the player column dissolves into the layout grid
+   (display:contents), so the stage, controls card and queue are placed
+   independently. The stage spans BOTH columns to keep full width (the
+   full-bleed player must never shrink); the controls card takes the
+   left column and the queue the right column, side by side under the
+   video.
+
+   Both cards are stretched to the SAME height: the controls column's row
+   fills the remaining space, so the cards' TOP and BOTTOM edges line up.
+   Inside, the controls content stays top-aligned and the queue card fills
+   the column (its max-height cap keeps it inside the viewport). */
+/* Narrow screens (cards stacked): the queue column needs an 18px gap
+   between the two cards. */
+.queue-col{margin-top:18px;width:100%}
+/* Wide screens: the grid resets the queue column's margin to 0 so both
+   cards start on the same row. These rules come AFTER the narrow-screen
+   rule above, so they win on every browser. */
+@media (min-width:1100px){
+  .layout{
+    display:grid;
+    /* Both columns take 50% of the layout width (minus the 18px gap).
+       The 1fr second row soaks up the remaining height so both cards
+       stretch to exactly the same box on screen. */
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    grid-template-rows:auto 1fr;
+    column-gap:18px;
+    row-gap:0;
+    align-items:start;
+  }
+  .player-col{display:contents}
+  .stage{grid-column:1 / span 2}
+  /* The controls card sizes to its own content (no stretch) so it never
+     shows a big empty area when the queue card is much taller. */
+  .controls-card{grid-column:1;grid-row:2;align-self:start}
+  .queue-col{margin-top:0;grid-column:2;grid-row:2;align-self:stretch;display:flex;flex-direction:column}
+  .queue-col .queue-card{flex:1}
+}
+.player-col{width:100%}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
+
+/* ---------- controls ---------- */
+.controls-card{padding:16px}
+/* align-items:flex-start so the Shuffle button keeps its natural compact
+   height and sits at the top - it never stretches to the textarea's full
+   height when the input grows. */
+.input-row{display:flex;gap:10px;align-items:flex-start}
+.field{
+  /* min-width:0 is REQUIRED: without it the flex item's automatic minimum
+     size is its content size (the long unbreakable playlist ID), so the
+     field refuses to shrink and pushes the Shuffle button out of the card.
+     The textarea inside already has min-width:0 to allow text shrinking. */
+  flex:1;min-width:0;display:flex;align-items:center;gap:8px;
+  background:var(--card-2);border:1px solid var(--border);border-radius:11px;
+  padding:4px 4px 4px 12px;
+}
+.field:focus-within{border-color:var(--accent)}
+.field input,.field textarea{
+  flex:1;background:transparent;border:0;outline:0;color:var(--text);
+  /* 14px + 20% */
+  font:inherit;font-size:16.8px;line-height:1.45;padding:8px 2px;min-width:0;
+  resize:vertical;min-height:42px;overflow-y:auto;
+}
+.field input::placeholder,.field textarea::placeholder{color:var(--text-faint)}
+.ghost-btn{
+  background:transparent;border:1px solid var(--border);color:var(--text-dim);
+  border-radius:8px;padding:7px 12px;font-size:15px;cursor:pointer;white-space:nowrap;
+}
+.ghost-btn:hover{color:var(--text);border-color:var(--accent)}
+.primary-btn{
+  display:flex;align-items:center;gap:8px;
+  /* flex:none so the button never stretches/shrinks - the field absorbs
+     the space instead. */
+  flex:none;
+  background:linear-gradient(135deg,var(--accent),#ff7a45);
+  color:#fff;border:0;border-radius:11px;padding:10px 22px;
+  /* 15px + 20% */
+  font-size:18px;font-weight:650;cursor:pointer;white-space:nowrap;
+}
+.primary-btn:hover{filter:brightness(1.08)}
+.primary-btn:disabled{opacity:.55;cursor:default}
+.btn-ico{font-size:19.2px}
+
+.options-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px 18px;margin-top:14px}
+.opt{display:flex;align-items:center;gap:8px}
+.opt-label{font-size:15px;color:var(--text-dim)}
+.opt select{
+  background:var(--card-2);border:1px solid var(--border);color:var(--text);
+  border-radius:9px;padding:7px 10px;font-size:15.6px;outline:none;cursor:pointer;
+}
+.opt select:focus{border-color:var(--accent)}
+
+.switch{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.switch input{position:absolute;opacity:0;pointer-events:none}
+.switch-track{
+  width:38px;height:22px;border-radius:999px;position:relative;flex:none;
+  background:var(--card-2);border:1px solid var(--border);
+  transition:background .18s,border-color .18s;
+}
+.switch-thumb{
+  position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+  background:var(--text-faint);transition:left .18s,background .18s;
+}
+.switch input:checked + .switch-track{background:var(--accent-soft);border-color:var(--accent)}
+.switch input:checked + .switch-track .switch-thumb{left:18px;background:var(--accent)}
+.switch input:focus-visible + .switch-track{outline:2px solid var(--accent);outline-offset:2px}
+.switch-label{font-size:15.6px;color:var(--text-dim)}
+
+.action-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip-btn{
+  background:var(--card-2);border:1px solid var(--border);color:var(--text);
+  border-radius:9px;padding:7px 13px;font-size:15.6px;cursor:pointer;
+}
+.chip-btn:hover{border-color:var(--accent)}
+.chip-btn:disabled{opacity:.45;cursor:default}
+.chip-btn.accent,.chip-btn.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-2)}
+
+.status{min-height:20px;margin-top:12px;font-size:15.6px;color:var(--text-dim)}
+.status.ok{color:var(--ok)}
+.status.err{color:var(--err)}
+.spinner{
+  display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-2px;
+  border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;
+  animation:spin .8s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- player stage (always above the controls) ---------- */
+.stage{
+  display:block;width:100%;margin:0 0 18px;
+}
+/* The stage stays hidden until a playlist is loaded, so no empty
+   full-width player container shows on first load. */
+.stage[hidden]{display:none}
+/* Fit-to-width: no border, no radius - video edge to edge. The stage
+   cancels the app gutter with negative side margins (see the gutter
+   section) and keeps an 18px gap below. */
+body.size-width .stage{margin:0 -18px 18px}
+/* Fit-to-height: the stage sits flush at the top, and the player box is
+   sized to the full viewport height by applySize(), so at scroll top the
+   video touches the top and bottom edges. Normal page scrolling still
+   works because the stage stays in the document flow. */
+body.size-height .stage{
+  margin:0 -18px 18px;
+  display:flex;
+  justify-content:center;
+}
+body.size-height .player-box{
+  border:0;border-radius:0;
+  flex:none;
+}
+/* Fixed-size and full modes: center the box horizontally in the stage. */
+body.size-fixed .stage,
+body.size-full .stage{
+  display:flex;
+  justify-content:center;
+}
+/* Width/height are set inline by applySize(); these are only the
+   pre-JS defaults so nothing collapses before the script runs. */
+.player-box{
+  position:relative;width:100%;aspect-ratio:16/9;max-width:100%;
+  background:#000;border:1px solid var(--border);border-radius:14px;overflow:hidden;
+}
+body.size-width .player-box{
+  border:0;
+  border-radius:0;
+}
+/* Fit-to-viewport: the stage is fixed to the full window (100vw), so the
+   player box must not be clamped by max-width:100% - it fills the stage
+   and touches the left and right window edges. */
+body.size-full .player-box{
+  max-width:none;
+}
+/* Fit-to-viewport: the stage is absolutely positioned at the top of the
+   page (see the gutter section) so the player fills the viewport edge to
+   edge but scrolls away with the page. Its grid item box is empty, so
+   the controls card is pushed below the player with a margin-top equal
+   to the viewport height plus the 18px gap. The grid row then sizes to
+   the controls card, and the queue column stretches to the same height. */
+body.size-full .stage{
+  position:absolute;
+  top:0;left:0;
+  width:100%;
+  height:100vh;
+  margin:0;
+  z-index:5;
+}
+body.size-full .controls-card,
+body.size-full .queue-col{margin-top:calc(100vh + 18px)}
+/* Fit-to-viewport: the queue column gets a fixed height so the card is
+   always big enough to show at least 10 queue items (each row is ~95px
+   plus the card header / now-playing strip / padding / list gap). */
+body.size-full .queue-col{
+  height:calc(10 * 95px + 16px + 33px + 44px + 10px + 28px);
+}
+body.size-full .player-box{
+  border:0;
+  border-radius:0;
+}
+.player-box iframe,
+.player-box #ytHost,
+.player-box #ytHost > iframe{
+  position:absolute;inset:0;width:100%;height:100%;border:0;
+}
+.placeholder{
+  position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;
+  align-items:center;justify-content:center;text-align:center;padding:20px;
+  color:var(--text-dim);background:
+    radial-gradient(600px 200px at 50% 0%,var(--accent-soft),transparent 70%);
+}
+.placeholder p{margin:0;font-size:16.8px}
+.placeholder-ico{font-size:34px;color:var(--accent);margin-bottom:4px}
+.player-box.has-player .placeholder{display:none}
+
+/* ---------- queue (full width, below the player) ---------- */
+/* The card itself never clips (overflow:visible) so the queue list can
+   fill it completely down to the bottom padding - otherwise the first
+   queue item gets cut off by the list's top margin. The max-height on
+   the card caps the overall height; the list scrolls inside it. */
+.queue-card{padding:14px;display:flex;flex-direction:column;max-height:min(70vh,760px)}
+@media (min-width:1100px){
+  /* The queue card should be as tall as possible without pushing past the
+     bottom of the screen. --queue-top is the card's own viewport top offset
+     (synced by app.js on every resize / player change; the card starts
+     below the player, whose height is JS-decided, so CSS can't guess it).
+     The 160px floor keeps the card usable (header + now-playing + a couple
+     of rows) when the player takes up most of the screen. */
+  .queue-card{max-height:max(calc(100vh - var(--queue-top, 700px) - 12px), 160px)}
+}
+.queue-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
+.queue-title{display:flex;align-items:center;gap:8px}
+.queue-title h2{margin:0;font-size:19.2px}
+.pill{
+  background:var(--accent-soft);color:var(--accent-2);border-radius:999px;
+  font-size:14.4px;font-weight:650;padding:2px 9px;
+}
+#queueFilter{
+  background:var(--card-2);border:1px solid var(--border);color:var(--text);
+  border-radius:9px;padding:7px 10px;font-size:15.6px;outline:none;width:170px;
+}
+#queueFilter:focus{border-color:var(--accent)}
+
+.now-playing{
+  margin-top:10px;padding:9px 12px;border-radius:10px;font-size:15.6px;
+  background:var(--accent-soft);border:1px solid var(--border-soft);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  /* flex:none so this block never gets shrunk by the flex column - when
+     shrunk, overflow:hidden clipped the text top ("Now playing" was cut
+     in half). The line box is tall enough that Cyrillic/emoji glyphs are
+     never clipped by the single-line ellipsis. */
+  flex:none;line-height:1.6;
+}
+
+/* min-height:0 lets the list shrink inside the max-height-capped card so
+   it scrolls instead of overflowing; the small top padding keeps the
+   first row (and its hover background) from being clipped. */
+.queue{
+  list-style:none;margin:10px 0 0;padding:2px 0 0;
+  overflow-y:auto;flex:1;min-height:0;
+  scrollbar-width:thin;scrollbar-color:var(--border) transparent;
+}
+.queue::-webkit-scrollbar{width:8px}
+.queue::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px}
+
+.q-item{
+  /* thumbnails 96px + 50% = 144px (height 54 + 50% = 81px) */
+  display:grid;grid-template-columns:auto 144px minmax(0,1fr);gap:10px;align-items:center;
+  padding:7px 8px;border-radius:10px;cursor:pointer;
+}
+.q-item:hover{background:var(--card-2)}
+.q-item.active{background:var(--accent-soft)}
+.q-item.active .q-title{color:var(--accent-2)}
+.q-idx{
+  width:22px;text-align:right;font-size:13.8px;color:var(--text-faint);
+  font-variant-numeric:tabular-nums;
+}
+.q-thumb{width:144px;height:81px;border-radius:7px;object-fit:cover;background:var(--card-2)}
+.q-meta{min-width:0}
+.q-title{
+  display:block;font-size:15.6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.q-sub{
+  display:block;font-size:13.8px;color:var(--text-faint);margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.queue-empty{
+  margin-top:14px;color:var(--text-faint);font-size:16.2px;text-align:center;
+  padding:18px 8px;border:1px dashed var(--border);border-radius:10px;
+}
+
+/* ---------- hidden enumeration loader ---------- */
+#loaderHolder{
+  position:fixed;left:-9999px;top:-9999px;width:200px;height:200px;
+  opacity:0;pointer-events:none;z-index:-1;
+}
