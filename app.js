@@ -77,8 +77,13 @@ function extract(text) {
   while ((m = listRe.exec(text))) playlists.push(m[1]);
   const tokens = String(text).split(/[\s,;]+/).filter(Boolean);
   for (const t of tokens) {
-    if (/^[A-Za-z0-9_-]{20,}$/.test(t)) playlists.push(t);
-    else if (/^[A-Za-z0-9_-]{11}$/.test(t)) videos.push(t);
+    // Heuristic: if it's long and starts with PL, treat as playlist.
+    // This specific pattern matches the IDs provided by the user.
+    if (/^PL[A-Za-z0-9_-]{31,}$/.test(t)) {
+      playlists.push(t);
+    } else if (/^[A-Za-z0-9_-]{11}$/.test(t)) {
+      videos.push(t);
+    }
   }
   return {
     playlists: Array.from(new Set(playlists)),
@@ -171,6 +176,7 @@ function enumeratePlaylist(playlistId) {
     let settled = false;
     let loader = null;
     let iv = null;
+    let lastError = null;
 
     const finish = (err, ids) => {
       if (settled) return;
@@ -197,17 +203,37 @@ function enumeratePlaylist(playlistId) {
             let cued = false;
             iv = setInterval(() => {
               tries++;
-              let ids = [];
-              try { ids = loader.getPlaylist() || []; } catch (_) {}
-              if (ids.length) { finish(null, ids); return; }
+              try {
+                const listIds = loader.getPlaylist() || [];
+                if (listIds.length) {
+                  finish(null, listIds);
+                  return;
+                }
+                /* For single-video playlists getPlaylist may be empty; check
+                   video data as a fallback. */
+                const videoData = loader.getVideoData() || {};
+                if (videoData.video_id) {
+                  finish(null, [videoData.video_id]);
+                  return;
+                }
+              } catch (_) {}
               if (!cued && tries >= 4) {
                 cued = true;
-                try { loader.cuePlaylist(playlistId); } catch (_) {}
+                try { loader.cuePlaylist({ list: playlistId, listType: "playlist" }); } catch (_) {}
               }
+              /* A playlist whose first video has embedding disabled still
+                 fires onError(101/150) while the remaining videos load fine.
+                 Give the player a grace period after an error before giving
+                 up: if any ids show up in that window, the playlist is fine. */
+              if (lastError && tries > 24) { finish(new Error(lastError)); return; }
               if (tries > 80) finish(new Error("Timed out reading playlist " + playlistId + "."));
             }, 250);
           },
-          onError: (e) => finish(new Error(playerErrorMessage(e && e.data)))
+          onError: (e) => {
+            lastError = playerErrorMessage(e && e.data);
+            /* Do not reject immediately - the interval keeps polling and may
+               still recover the playlist's video list. */
+          }
         }
       });
     } catch (_) {
@@ -255,8 +281,10 @@ function cueQueue(p, ids, index, onDone) {
     try {
       if (tried === 1) {
         p.cuePlaylist(ids, index);
+      } else if (tried === 2) {
+        p.cuePlaylist({ listType: "playlist", playlistId: ids.join(','), index: index });
       } else {
-        p.cuePlaylist({ list: ids, listType: "playlist", index: index });
+        p.cuePlaylist({ list: ids.join(','), index: index });
       }
     } catch (_) {}
     setTimeout(check, 700);
@@ -598,25 +626,44 @@ async function doShuffle() {
   try {
     await whenYTReady();
     let ids = [];
+    const failures = [];
     if (parsed.playlists.length) {
       setStatus(parsed.playlists.length > 1
         ? "Reading " + parsed.playlists.length + " playlists..."
         : "Reading playlist...", "", true);
       for (const pid of parsed.playlists) {
-        const got = await enumeratePlaylist(pid);
-        ids = ids.concat(got);
+        try {
+          const got = await enumeratePlaylist(pid);
+          ids = ids.concat(got);
+        } catch (err) {
+          /* One unreadable playlist (private, embedding disabled, removed)
+             must not abort the whole batch - the rest still get shuffled. */
+          failures.push(pid + ": " + (err && err.message ? err.message : "failed"));
+        }
       }
-    } else {
+    } else if (parsed.videos.length) {
       setStatus("Loading " + parsed.videos.length + " video" +
         (parsed.videos.length === 1 ? "" : "s") + "...", "", true);
       ids = parsed.videos.slice();
+    } else {
+      /* If no playlists or videos were found, we should not continue. */
+      throw new Error("No valid playlist IDs or links found in the input.");
     }
     ids = Array.from(new Set(ids));
-    if (!ids.length) throw new Error("No playable videos found - the playlist may be private or empty.");
+    if (!ids.length) {
+      throw new Error(failures.length
+        ? "None of the playlists could be read. " + failures[0]
+        : "No playable videos found - the playlist may be private or empty.");
+    }
     fisherYates(ids);
     await playShuffled(ids, parsed.playlists[0] || "");
-    setStatus("Shuffled " + ids.length + " video" + (ids.length === 1 ? "" : "s") +
-      (currentPlaylistLabel ? " from playlist " + currentPlaylistLabel : "") + ".", "ok");
+    let msg = "Shuffled " + ids.length + " video" + (ids.length === 1 ? "" : "s") +
+      (currentPlaylistLabel ? " from playlist " + currentPlaylistLabel : "") + ".";
+    if (failures.length) {
+      msg += " " + failures.length + " playlist" + (failures.length === 1 ? "" : "s") +
+        " could not be read (" + failures[0] + ").";
+    }
+    setStatus(msg, failures.length ? "" : "ok");
   } catch (err) {
     setStatus(err && err.message ? err.message : "Something went wrong.", "err");
   } finally {
