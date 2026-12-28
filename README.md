@@ -31,6 +31,8 @@ first, with no hidden algorithm.
   oEmbed as you scroll; thumbnails always work. Click any row to jump straight to it.
 - **Queue filter** — live filtering by title, author, or video ID, re-applied as titles
   finish loading.
+- **Clear storage** — one click wipes the saved queue and settings and drops the
+  page back to a first-visit state.
 - **Keyboard shortcuts** — `N` next · `P` previous · `R` reshuffle ·
   `M` mute · `Space` play/pause · `Esc` leave the input field. Shortcuts stay out of the
   way of browser key combos (Ctrl/Cmd/Alt) and while you're typing.

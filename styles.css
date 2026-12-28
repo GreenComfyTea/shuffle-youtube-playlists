@@ -12,38 +12,59 @@
   --shadow:0 10px 30px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box}
-html,body{margin:0;padding:0}
+html{
+  /* The background fills the whole viewport even on pages whose content is
+     shorter than the screen (e.g. before the first playlist is loaded). */
+  background:var(--bg);
+  min-height:100%;
+}
 body{
+  margin:0;padding:0;
   background:var(--bg);color:var(--text);
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   font-size:15px;line-height:1.5;
+  /* Full-height page: the background always reaches the bottom of the
+     screen, even before the first playlist is loaded. min-height (not
+     height) so taller content can still grow the page. */
+  min-height:100vh;
+  display:flex;flex-direction:column;
 }
 /* Fonts scaled up 20% across the UI. */
 body{font-size:18px}
 /* Full-bleed layout: everything spans the viewport with a small side gutter.
    In fit-to-width mode the page padding is removed entirely so the player
    touches the viewport edges on all sides. */
-/* The app wrapper carries the 18px side gutter in EVERY size mode, and the
-   cards never carry side margins. In the two-column grid both cards sit
-   exactly on their grid columns and their outer edges line up with the
-   footer. The stage cancels the gutter with an equal negative margin in
-   the full-bleed modes (width/height/full) so the player touches the
-   screen edges. */
-.app{width:100%;max-width:none;margin:0;padding:0 18px 40px}
+/* The app wrapper is the flex child that soaks up the remaining viewport
+   height, so the background is full-height even with an empty page. It
+   carries the 18px side gutter and an 18px top gutter in EVERY size mode,
+   and the cards never carry side margins. In the two-column grid both
+   cards sit exactly on their grid columns and their outer edges line up
+   with the footer. The stage cancels the gutters with equal negative
+   margins in the full-bleed modes (width/height/full) so the player still
+   touches the screen edges. */
+/* position:relative makes .app the containing block for the absolutely
+   positioned fit-to-viewport stage: its padding box starts at the very top
+   of the page (the app has no margin/border), so top:0/left:0 on the stage
+   are flush with the viewport edges and 100% width covers the full
+   viewport width without overflowing. */
+.app{width:100%;max-width:none;margin:0;padding:18px 18px 40px;flex:1;position:relative}
 body.size-height .app{padding:0 18px 40px}
 /* Full-bleed modes: the stage spans the whole viewport width. In the
    two-column grid the stage is a grid item whose percentage width would
    resolve against the (guttered) grid track, so in every full-bleed
    mode it cancels the app gutter with equal negative side margins.
-   The negative bottom margin keeps an 18px gap below the player,
-   matching the 18px horizontal gap between the cards. */
-body.size-width .stage{margin:0 -18px 18px}
-body.size-height .stage{margin:0 -18px 18px}
+   The negative TOP margin cancels the app's 18px top gutter so the video
+   touches the top edge, and the negative bottom margin keeps an 18px gap
+   below the player, matching the 18px horizontal gap between the cards. */
+body.size-width .stage{margin:-18px -18px 18px}
+body.size-height .stage{margin:-18px -18px 18px}
 /* Fit-to-viewport: the stage leaves the grid flow (its grid item box
-   collapses) and is absolutely positioned at the top of the page. Its
-   containing block is the full-width .app, so it spans the entire
-   viewport width and touches the left, right and top edges - but unlike
-   position:fixed it scrolls away with the page. */
+   collapses) and is absolutely positioned against the .app padding box
+   (see position:relative on .app), which starts at the very top of the
+   page. So the stage spans the entire viewport width, touches the top and
+   side edges, and its 100vh height ends EXACTLY at the viewport bottom -
+   no gap above or below. Unlike position:fixed it scrolls away with the
+   page. */
 body.size-full .stage{
   position:absolute;
   top:0;left:0;
@@ -127,6 +148,10 @@ body.size-full .stage{
   border-radius:8px;padding:7px 12px;font-size:15px;cursor:pointer;white-space:nowrap;
 }
 .ghost-btn:hover{color:var(--text);border-color:var(--accent)}
+/* Destructive ghost button (clear storage) - only tinted once hovered, so
+   the options row stays calm but the danger is obvious on approach. */
+.ghost-btn.danger:hover{color:var(--err);border-color:var(--err);background:rgba(255,107,107,.10)}
+.ghost-btn.danger:focus-visible{outline:2px solid var(--err);outline-offset:2px}
 .primary-btn{
   display:flex;align-items:center;gap:8px;
   /* flex:none so the button never stretches/shrinks - the field absorbs
@@ -195,13 +220,13 @@ body.size-full .stage{
 /* Fit-to-width: no border, no radius - video edge to edge. The stage
    cancels the app gutter with negative side margins (see the gutter
    section) and keeps an 18px gap below. */
-body.size-width .stage{margin:0 -18px 18px}
+body.size-width .stage{margin:-18px -18px 18px}
 /* Fit-to-height: the stage sits flush at the top, and the player box is
    sized to the full viewport height by applySize(), so at scroll top the
    video touches the top and bottom edges. Normal page scrolling still
    works because the stage stays in the document flow. */
 body.size-height .stage{
-  margin:0 -18px 18px;
+  margin:-18px -18px 18px;
   display:flex;
   justify-content:center;
 }
@@ -231,22 +256,25 @@ body.size-width .player-box{
 body.size-full .player-box{
   max-width:none;
 }
-/* Fit-to-viewport: the stage is absolutely positioned at the top of the
-   page (see the gutter section) so the player fills the viewport edge to
-   edge but scrolls away with the page. Its grid item box is empty, so
-   the controls card is pushed below the player with a margin-top equal
-   to the viewport height plus the 18px gap. The grid row then sizes to
+/* The player is out of the flow (see above), so the cards are pushed below
+   it. Grid row 2 starts at the app's 18px top padding (the collapsed stage
+   row adds nothing), and the player's bottom edge is at 100vh, so a
+   margin-top of exactly 100vh puts the cards' top at 100vh + 18px - an
+   exact 18px gap under the video, nothing more. The grid row then sizes to
    the controls card, and the queue column stretches to the same height. */
-body.size-full .stage{
-  position:absolute;
-  top:0;left:0;
-  width:100%;
-  height:100vh;
-  margin:0;
-  z-index:5;
-}
 body.size-full .controls-card,
-body.size-full .queue-col{margin-top:calc(100vh + 18px)}
+body.size-full .queue-col{margin-top:100vh}
+/* Narrow screens (cards stacked): only the controls card is pushed below
+   the player; the queue keeps its normal 18px gap under the controls
+   instead of being pushed down a second viewport height. */
+@media (max-width:1099px){
+  body.size-full .queue-col{margin-top:18px}
+}
+/* Fit-to-viewport: the stage is anchored to the .app padding box (see
+   position:relative above) and is out of the flow, so it no longer
+   stretches the page; keep the body at full viewport height so the
+   background always reaches the bottom of the screen. */
+body.size-full{min-height:100vh}
 /* Fit-to-viewport: the queue column gets a fixed height so the card is
    always big enough to show at least 10 queue items (each row is ~95px
    plus the card header / now-playing strip / padding / list gap). */

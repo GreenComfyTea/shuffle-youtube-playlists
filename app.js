@@ -54,7 +54,8 @@ function cacheDom() {
     "playlistInput", "shuffleBtn", "sizeSelect", "autoplayToggle",
     "loopToggle", "prevBtn", "playPauseBtn", "nextBtn",
     "reshuffleBtn", "muteBtn", "status", "stage", "playerBox",
-    "ytHost", "queue", "queueCount", "queueFilter", "queueEmpty", "nowPlaying"
+    "ytHost", "queue", "queueCount", "queueFilter", "queueEmpty", "nowPlaying",
+    "clearBtn"
   ].forEach((id) => { dom[id] = document.getElementById(id); });
 }
 
@@ -688,7 +689,12 @@ function availableHeight() {
   const controls = document.querySelector(".controls-card");
   const h = (el) => (el ? el.offsetHeight : 0);
   const appPadTop = app ? (parseFloat(getComputedStyle(app).paddingTop) || 0) : 18;
-  let used = appPadTop
+  /* In full-bleed modes the stage cancels the app's top gutter with a
+     negative margin, so the top gutter must NOT be counted as used space -
+     otherwise the player is sized too short and a big gap opens between it
+     and the cards. Only the normal in-flow modes (fixed sizes) reserve it. */
+  const isFullBleed = sizeMode() === "width" || sizeMode() === "height";
+  let used = (isFullBleed ? 0 : appPadTop)
     + 18 /* stage margin-bottom (matches the 18px card gap) */
     + h(controls)
     + 24 /* breathing room */;
@@ -842,6 +848,51 @@ function autoGrowInput() {
   t.style.height = (t.scrollHeight + 2) + "px";
 }
 
+/* Wipes every key this app writes (settings + saved queue), clears the
+   in-memory state, empties the player and returns the page to its fresh,
+   first-visit look. */
+function clearStorage() {
+  try { localStorage.removeItem(SETTINGS_KEY); } catch (_) {}
+  try { localStorage.removeItem(QUEUE_KEY); } catch (_) {}
+
+  settings = Object.assign({}, DEFAULTS);
+  titleCache.clear();
+  currentShuffled = [];
+  currentPlaylistLabel = "";
+  savedInput = "";
+  savedIndex = 0;
+  activeIndex = -1;
+
+  /* Tear down the IFrame so no old video can keep playing behind the
+     placeholder. */
+  if (player) {
+    /* destroy() removes the IFrame; ensurePlayer() builds a brand-new one on
+       the next shuffle (ytReady stays true - the API script itself is still
+       loaded and must not be "re-armed" into a wait that never resolves). */
+    try { player.destroy(); } catch (_) {}
+    player = null;
+    playerReady = false;
+    playerReadyPromise = null;
+  }
+  if (dom.ytHost) dom.ytHost.innerHTML = "";
+  if (dom.playerBox) dom.playerBox.classList.remove("has-player");
+
+  /* Restore the controls to their defaults and empty every field. */
+  if (dom.playlistInput) { dom.playlistInput.value = ""; autoGrowInput(); }
+  if (dom.sizeSelect) dom.sizeSelect.value = DEFAULTS.size;
+  if (dom.autoplayToggle) dom.autoplayToggle.checked = DEFAULTS.autoplay;
+  if (dom.loopToggle) dom.loopToggle.checked = DEFAULTS.loop;
+  if (dom.queueFilter) dom.queueFilter.value = "";
+  [dom.prevBtn, dom.nextBtn, dom.playPauseBtn, dom.reshuffleBtn].forEach((b) => {
+    if (b) b.disabled = true;
+  });
+
+  renderQueue();
+  applySize();
+  setStatus("Storage cleared - settings and queue are back to their defaults.", "ok");
+  if (dom.playlistInput) dom.playlistInput.focus();
+}
+
 function bindEvents() {
   dom.shuffleBtn.addEventListener("click", doShuffle);
 
@@ -866,6 +917,7 @@ function bindEvents() {
   dom.playPauseBtn.addEventListener("click", togglePlay);
   dom.reshuffleBtn.addEventListener("click", reshuffle);
   if (dom.muteBtn) dom.muteBtn.addEventListener("click", toggleMute);
+  if (dom.clearBtn) dom.clearBtn.addEventListener("click", clearStorage);
 
   dom.queueFilter.addEventListener("input", applyQueueFilter);
 
