@@ -31,6 +31,9 @@ first, with no hidden algorithm.
   oEmbed as you scroll; thumbnails always work. Click any row to jump straight to it.
 - **Queue filter** — live filtering by title, author, or video ID, re-applied as titles
   finish loading.
+- **Auto-skip unplayable videos** — removed, private, age-restricted, or
+  embedding-disabled videos are detected and the player moves on to the next
+  one, showing why it was skipped.
 - **Clear storage** — one click wipes the saved queue and settings and drops the
   page back to a first-visit state.
 - **Keyboard shortcuts** — `N` next · `P` previous · `R` reshuffle ·

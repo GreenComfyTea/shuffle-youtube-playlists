@@ -46,6 +46,9 @@ let currentShuffled = [];
 let currentPlaylistLabel = "";
 let activeIndex = -1;
 let busy = false;
+/* Consecutive playback errors; reset whenever a video actually starts
+   playing (see handlePlaybackError's auto-skip). */
+let errorStreak = 0;
 
 /* ---------- DOM refs ---------- */
 const dom = {};
@@ -233,7 +236,7 @@ function ensurePlayer() {
       events: {
         onReady: () => { playerReady = true; resolve(player); },
         onStateChange: onPlayerState,
-        onError: (e) => setStatus(playerErrorMessage(e.data), "err"),
+        onError: (e) => handlePlaybackError(e.data),
         onAutoplayBlocked: () => setStatus("Browser blocked autoplay - press Play to start.", "")
       }
     });
@@ -274,6 +277,8 @@ async function playShuffled(ids, label) {
   currentShuffled = ids.slice();
   currentPlaylistLabel = label || "";
   activeIndex = -1;
+  errorStreak = 0;
+  if (skipTimer) { clearTimeout(skipTimer); skipTimer = 0; }
   dom.queueFilter.value = "";
   /* Remember the raw input (link or ID) so it can refill the field
      after a reload. */
@@ -383,6 +388,9 @@ function onPlayerState(e) {
     dom.playPauseBtn.textContent = (state === window.YT.PlayerState.PLAYING) ? "Pause" : "Play";
   }
   syncMuteBtn();
+  /* A video that actually started playing breaks the error streak, so the
+     auto-skip sweep starts fresh from the next failure. */
+  if (state === window.YT.PlayerState.PLAYING) errorStreak = 0;
   if (state === window.YT.PlayerState.PLAYING ||
       state === window.YT.PlayerState.PAUSED ||
       state === window.YT.PlayerState.BUFFERING) {
@@ -401,6 +409,51 @@ function syncActiveFromPlayer() {
     /* Keep the saved position in sync so a reload resumes here. */
     saveQueue();
   }
+}
+
+/* ---------- unplayable videos: auto-skip ---------- */
+/* YouTube reports every unplayable video through onError - removed/private
+   (100), embedding disabled or age-restricted (101/150), HTML5 failure (5).
+   Instead of stalling on the error we show the reason briefly and move on to
+   the next video in the queue. errorStreak counts consecutive failures and
+   resets whenever a video actually starts playing, so a queue where every
+   video fails can never loop forever. The skipped video stays in the queue -
+   it's passed over, not removed. */
+let skipTimer = 0;
+function handlePlaybackError(code) {
+  errorStreak++;
+  let vid = "";
+  try { vid = (player && playerReady ? (player.getVideoData() || {}).video_id : "") || ""; } catch (_) {}
+  const failedIdx = (vid && currentShuffled.indexOf(vid) !== -1)
+    ? currentShuffled.indexOf(vid)
+    : activeIndex;
+
+  if (errorStreak > currentShuffled.length) {
+    setStatus("Every video in the queue failed to play - nothing left to skip to.", "err");
+    return;
+  }
+  setStatus(playerErrorMessage(code) + " Skipping to the next video...", "err");
+  if (skipTimer) clearTimeout(skipTimer);
+  /* Short pause so the reason is readable before the queue moves on. */
+  skipTimer = setTimeout(() => {
+    skipTimer = 0;
+    if (!player || !playerReady || !currentShuffled.length) return;
+    /* Only skip if the player is still on the video that failed - the user
+       may have clicked somewhere else in the meantime. */
+    let nowVid = "";
+    try { nowVid = (player.getVideoData() || {}).video_id || ""; } catch (_) {}
+    if (nowVid && vid && nowVid !== vid) return;
+    const next = failedIdx + 1;
+    if (next < currentShuffled.length) {
+      jumpTo(next);
+    } else if (settings.loop) {
+      jumpTo(0);
+    } else if (currentShuffled.length === 1) {
+      setStatus("The only video in the queue couldn't play.", "err");
+    } else {
+      setStatus("Reached the end of the queue - some videos were skipped.", "");
+    }
+  }, 1200);
 }
 
 /* ---------- queue rendering ---------- */
@@ -576,6 +629,8 @@ function reshuffle() {
   if (!currentShuffled.length || busy || !player || !playerReady) return;
   fisherYates(currentShuffled);
   activeIndex = -1;
+  errorStreak = 0;
+  if (skipTimer) { clearTimeout(skipTimer); skipTimer = 0; }
   saveQueue();
   renderQueue();
   cueQueue(player, currentShuffled, 0, () => {
@@ -719,11 +774,27 @@ function boxFor(maxW, maxH, preferH) {
 function applySize() {
   const mode = sizeMode();
 
-  /* No playlist loaded yet -> the whole stage is hidden, so no empty
-     full-width player container shows before the first shuffle. */
+  /* No playlist loaded yet -> show the welcome placeholder (the "paste a
+     playlist" message) in a normal-sized card and drop every full-bleed
+     size class, so the cards sit in the ordinary flow below it instead of
+     being pushed under a hidden full-screen stage. */
   const hasQueue = currentShuffled.length > 0;
-  if (dom.stage) dom.stage.hidden = !hasQueue;
-  if (!hasQueue) return;
+  if (dom.stage) dom.stage.hidden = false;
+  document.body.classList.toggle("welcome", !hasQueue);
+  if (!hasQueue) {
+    document.body.classList.remove("size-full", "size-width", "size-height", "size-fixed");
+    /* Clear any inline box size so the placeholder card uses its natural
+       aspect-ratio height. */
+    if (dom.playerBox) {
+      dom.playerBox.style.width = "";
+      dom.playerBox.style.height = "";
+      dom.playerBox.style.maxWidth = "";
+      dom.playerBox.style.aspectRatio = "";
+    }
+    syncQueueOffset();
+    return;
+  }
+  document.body.classList.remove("welcome");
 
   /* "Fit to viewport" lets the player use the full window edge to edge;
      "fit to width" removes the page gutter; "fit to height" sizes the
@@ -862,6 +933,8 @@ function clearStorage() {
   savedInput = "";
   savedIndex = 0;
   activeIndex = -1;
+  errorStreak = 0;
+  if (skipTimer) { clearTimeout(skipTimer); skipTimer = 0; }
 
   /* Tear down the IFrame so no old video can keep playing behind the
      placeholder. */

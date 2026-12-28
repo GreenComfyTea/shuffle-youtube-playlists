@@ -214,8 +214,26 @@ body.size-full .stage{
 .stage{
   display:block;width:100%;margin:0 0 18px;
 }
-/* The stage stays hidden until a playlist is loaded, so no empty
-   full-width player container shows on first load. */
+/* Welcome state (no playlist loaded yet): the stage stays visible but
+   compact - a normal card-sized placeholder with the "paste a playlist"
+   message - and sits in the ordinary flow above the cards. The full-bleed
+   size classes are removed by applySize() in this state, so nothing here
+   applies. */
+body.welcome .stage{margin:0 0 18px}
+body.welcome .player-box{
+  width:100%;max-width:760px;margin:0 auto;aspect-ratio:16/9;
+  border:1px solid var(--border);border-radius:14px;background:var(--card);
+  min-height:220px;
+}
+/* Wide screens: the player column dissolves into the grid (display:
+   contents), so the welcome stage must explicitly span both columns -
+   otherwise its 100% width resolves against the (half-width) left column
+   and the centered box would sit off to one side. */
+@media (min-width:1100px){
+  body.welcome .stage{grid-column:1 / span 2}
+}
+/* The stage stays hidden only when explicitly hidden (nothing relies on
+   this anymore - the welcome placeholder keeps the stage visible). */
 .stage[hidden]{display:none}
 /* Fit-to-width: no border, no radius - video edge to edge. The stage
    cancels the app gutter with negative side margins (see the gutter
