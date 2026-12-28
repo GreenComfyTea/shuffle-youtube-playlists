@@ -199,6 +199,14 @@ body.size-full .stage{
 .chip-btn:hover{border-color:var(--accent)}
 .chip-btn:disabled{opacity:.45;cursor:default}
 .chip-btn.accent,.chip-btn.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-2)}
+/* Icon-only transport buttons (prev / next): square chip with a centered
+   SVG so the icon sits optically in the middle. */
+.icon-btn{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:38px;height:36px;padding:0;flex:none;
+}
+.icon-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn-svg{display:block}
 
 .status{min-height:20px;margin-top:12px;font-size:15.6px;color:var(--text-dim)}
 .status.ok{color:var(--ok)}
@@ -333,6 +341,11 @@ body.size-full .player-box{
      of rows) when the player takes up most of the screen. */
   .queue-card{max-height:max(calc(100vh - var(--queue-top, 700px) - 12px), 160px)}
 }
+/* Row 1 of the queue card: prev/next transport buttons, left aligned. */
+.queue-nav{display:flex;align-items:center;gap:8px;flex:none;margin-bottom:10px}
+/* Position variant of the count pill (e.g. "33/369") - dimmer than the
+   plain total so the current position reads as secondary info. */
+.pill.pos{background:var(--card-2);color:var(--text-dim)}
 .queue-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
 .queue-title{display:flex;align-items:center;gap:8px}
 .queue-title h2{margin:0;font-size:19.2px}

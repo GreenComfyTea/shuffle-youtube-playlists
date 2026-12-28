@@ -6,7 +6,7 @@
   <title>Shuffle - YouTube Playlist Randomizer</title>
   <meta name="description" content="Paste a YouTube playlist link or ID and play every video in a truly random order. No API key, no sign-up." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='1.5' y='5' width='21' height='14' rx='4' fill='%23ff3b3b'/%3E%3Cpath d='M10 9.2v5.6c0 .5.55.8.98.53l4.4-2.8a.62.62 0 0 0 0-1.06l-4.4-2.8a.62.62 0 0 0-.98.53z' fill='%23fff'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <div class="app">
@@ -34,14 +34,6 @@
             </button>
           </div>
 
-          <div class="action-row">
-            <button id="prevBtn" class="chip-btn" title="Previous (P)" disabled>Prev</button>
-            <button id="playPauseBtn" class="chip-btn" title="Play / pause (Space)" disabled>Play</button>
-            <button id="nextBtn" class="chip-btn" title="Next (N)" disabled>Next</button>
-            <button id="reshuffleBtn" class="chip-btn accent" title="Reshuffle (R)" disabled>Reshuffle</button>
-            <button id="muteBtn" class="chip-btn" title="Mute / unmute (M)">Mute</button>
-          </div>
-
           <div class="options-row">
             <label class="opt">
               <span class="opt-label">Size</span>
@@ -59,18 +51,6 @@
               </select>
             </label>
 
-            <label class="switch" title="Start playing as soon as a playlist is shuffled">
-              <input type="checkbox" id="autoplayToggle" />
-              <span class="switch-track"><span class="switch-thumb"></span></span>
-              <span class="switch-label">Autoplay</span>
-            </label>
-
-            <label class="switch" title="Loop the playlist when it reaches the end">
-              <input type="checkbox" id="loopToggle" />
-              <span class="switch-track"><span class="switch-thumb"></span></span>
-              <span class="switch-label">Loop</span>
-            </label>
-
             <button id="clearBtn" class="ghost-btn danger" title="Forget the saved queue and reset all settings to their defaults">
               Clear storage
             </button>
@@ -83,6 +63,24 @@
 
       <aside class="queue-col">
         <div class="card queue-card">
+          <div class="queue-nav">
+            <button id="prevBtn" class="chip-btn icon-btn" title="Previous (P)" aria-label="Previous video" disabled>
+              <svg class="btn-svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 5h2.4v14H6zM20 5.8v12.4c0 .8-.9 1.3-1.6.8l-9.2-6.1a1 1 0 0 1 0-1.7l9.2-6.1c.7-.5 1.6 0 1.6.8z"/></svg>
+            </button>
+            <button id="nextBtn" class="chip-btn icon-btn" title="Next (N)" aria-label="Next video" disabled>
+              <svg class="btn-svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M15.6 5H18v14h-2.4zM4 5.8v12.4c0 .8.9 1.3 1.6.8l9.2-6.1a1 1 0 0 0 0-1.7L5.6 5c-.7-.5-1.6 0-1.6.8z"/></svg>
+            </button>
+            <label class="switch" title="Start playing as soon as a playlist is shuffled">
+              <input type="checkbox" id="autoplayToggle" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span class="switch-label">Autoplay</span>
+            </label>
+            <label class="switch" title="Loop the playlist when it reaches the end">
+              <input type="checkbox" id="loopToggle" />
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+              <span class="switch-label">Loop</span>
+            </label>
+          </div>
           <div class="queue-head">
             <div class="queue-title">
               <h2>Queue</h2>
@@ -101,6 +99,6 @@
 
   <div id="loaderHolder" aria-hidden="true"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

@@ -55,8 +55,8 @@ const dom = {};
 function cacheDom() {
   [
     "playlistInput", "shuffleBtn", "sizeSelect", "autoplayToggle",
-    "loopToggle", "prevBtn", "playPauseBtn", "nextBtn",
-    "reshuffleBtn", "muteBtn", "status", "stage", "playerBox",
+    "loopToggle", "prevBtn", "nextBtn",
+    "status", "stage", "playerBox",
     "ytHost", "queue", "queueCount", "queueFilter", "queueEmpty", "nowPlaying",
     "clearBtn"
   ].forEach((id) => { dom[id] = document.getElementById(id); });
@@ -311,6 +311,9 @@ async function playShuffled(ids, label) {
   /* Remember the raw input (link or ID) so it can refill the field
      after a reload. */
   savedInput = dom.playlistInput ? String(dom.playlistInput.value).trim() : "";
+  /* Record what was actually shuffled so the Shuffle button can tell a
+     reshuffle (unchanged input) from a new playlist (changed input). */
+  lastParsedText = savedInput;
   saveQueue();
   const p = await ensurePlayer();
   dom.playerBox.classList.add("has-player");
@@ -318,8 +321,6 @@ async function playShuffled(ids, label) {
   renderQueue();
   dom.prevBtn.disabled = false;
   dom.nextBtn.disabled = false;
-  dom.playPauseBtn.disabled = false;
-  dom.reshuffleBtn.disabled = false;
   /* Re-assert the size now that the IFrame exists, so the player and its
      container always match the selected size setting. */
   applySize();
@@ -343,6 +344,8 @@ function saveQueue() {
   } catch (_) {}
 }
 let savedInput = "";
+/* Trimmed input text of the queue that is currently loaded/shuffled. */
+let lastParsedText = "";
 
 function loadQueue() {
   try {
@@ -353,6 +356,7 @@ function loadQueue() {
     currentShuffled = data.ids.filter((v) => typeof v === "string" && v);
     currentPlaylistLabel = data.label || "";
     savedInput = typeof data.input === "string" ? data.input : "";
+    lastParsedText = String(savedInput).trim();
     savedIndex = (typeof data.index === "number" &&
                   data.index >= 0 && data.index < currentShuffled.length)
       ? data.index
@@ -387,8 +391,6 @@ async function restoreQueue() {
   }
   dom.prevBtn.disabled = false;
   dom.nextBtn.disabled = false;
-  dom.playPauseBtn.disabled = false;
-  dom.reshuffleBtn.disabled = false;
   applySize();
   setStatus("Restored your last queue - press Play to continue from video " +
     (activeIndex + 1) + ".", "");
@@ -412,10 +414,6 @@ async function restoreQueue() {
 function onPlayerState(e) {
   if (!window.YT || !window.YT.PlayerState) return;
   const state = e.data;
-  if (dom.playPauseBtn) {
-    dom.playPauseBtn.textContent = (state === window.YT.PlayerState.PLAYING) ? "Pause" : "Play";
-  }
-  syncMuteBtn();
   /* A video that actually started playing breaks the error streak, so the
      auto-skip sweep starts fresh from the next failure. */
   if (state === window.YT.PlayerState.PLAYING) errorStreak = 0;
@@ -426,13 +424,24 @@ function onPlayerState(e) {
   }
 }
 
+/* Index the UI last jumped to via playVideoAt(). YouTube fires state events
+   for the video that was playing *before* the jump moments after the jump,
+   and those stale events must not drag the highlighted row back - without
+   this guard, Prev/Next could appear to skip a video. Cleared once the
+   player reports the jumped-to video itself. */
+let pendingJumpIdx = -1;
+
 function syncActiveFromPlayer() {
   if (!player) return;
   let vid = "";
   try { vid = (player.getVideoData() || {}).video_id || ""; } catch (_) {}
   if (!vid) return;
   const idx = currentShuffled.indexOf(vid);
-  if (idx !== -1 && idx !== activeIndex) {
+  if (idx === -1) return;
+  /* Stale event from the pre-jump video while a jump is in flight - ignore. */
+  if (pendingJumpIdx !== -1 && idx !== pendingJumpIdx) return;
+  if (idx === pendingJumpIdx) pendingJumpIdx = -1;
+  if (idx !== activeIndex) {
     setActive(idx, false);
     /* Keep the saved position in sync so a reload resumes here. */
     saveQueue();
@@ -489,7 +498,7 @@ function thumbUrl(vid) { return "https://i.ytimg.com/vi/" + vid + "/mqdefault.jp
 
 function renderQueue() {
   dom.queue.innerHTML = "";
-  dom.queueCount.textContent = String(currentShuffled.length);
+  syncQueueCount();
   dom.nowPlaying.hidden = true;
 
   if (currentShuffled.length) {
@@ -517,11 +526,23 @@ function renderQueue() {
   lazyFetchTitles();
 }
 
+/* Single count pill next to the Queue label: "33/369" while a video is
+   playing (1-based position / queue length), plain "369" when nothing is
+   selected. */
+function syncQueueCount() {
+  if (!dom.queueCount) return;
+  const total = currentShuffled.length;
+  dom.queueCount.textContent = (activeIndex >= 0 && total > 0)
+    ? (activeIndex + 1) + "/" + total
+    : String(total);
+}
+
 function setActive(idx, scroll) {
   activeIndex = idx;
   $$(".q-item", dom.queue).forEach((n) => {
     n.classList.toggle("active", Number(n.dataset.index) === idx);
   });
+  syncQueueCount();
   if (idx >= 0 && currentShuffled[idx]) {
     const vid = currentShuffled[idx];
     const cached = titleCache.get(vid);
@@ -615,6 +636,17 @@ function fetchTitle(vid, li) {
 async function doShuffle() {
   if (busy) return;
   const text = dom.playlistInput.value;
+  /* The Reshuffle button is gone - the big Shuffle button doubles as
+     reshuffle: pressing it with unchanged input re-shuffles the current
+     queue instantly (no playlist re-read). Changed input = normal shuffle.
+     lastParsedText is the authoritative record of what was last shuffled,
+     so a restored queue still reshuffles correctly even if the textarea
+     text differs only by whitespace. */
+  const trimmed = String(text).trim();
+  if (currentShuffled.length && trimmed === lastParsedText) {
+    reshuffle();
+    return;
+  }
   const parsed = extract(text);
   if (!parsed.playlists.length && !parsed.videos.length) {
     setStatus("Paste a playlist link or ID first.", "err");
@@ -689,6 +721,10 @@ function reshuffle() {
 function jumpTo(index) {
   if (!player || !playerReady) return;
   if (index < 0 || index >= currentShuffled.length) return;
+  /* Mark where we jumped so stale onStateChange events from the video that
+     was playing before the jump don't move the highlight back (see
+     syncActiveFromPlayer). */
+  pendingJumpIdx = index;
   try { player.playVideoAt(index); } catch (_) {}
   setActive(index, true);
   /* Persist the new position right away - the player state event can lag
@@ -706,30 +742,6 @@ function stepVideo(delta) {
   if (next < 0) next = settings.loop ? currentShuffled.length - 1 : 0;
   if (next >= currentShuffled.length) next = settings.loop ? 0 : currentShuffled.length - 1;
   jumpTo(next);
-}
-
-function togglePlay() {
-  if (!player || !playerReady) return;
-  try {
-    if (player.getPlayerState() === window.YT.PlayerState.PLAYING) player.pauseVideo();
-    else player.playVideo();
-  } catch (_) {}
-}
-
-function toggleMute() {
-  if (!player || !playerReady) return;
-  try {
-    if (player.isMuted()) player.unMute(); else player.mute();
-  } catch (_) {}
-  syncMuteBtn();
-}
-
-function syncMuteBtn() {
-  if (!dom.muteBtn) return;
-  let muted = false;
-  try { muted = !!(player && playerReady && player.isMuted()); } catch (_) {}
-  dom.muteBtn.textContent = muted ? "Unmute" : "Mute";
-  dom.muteBtn.classList.toggle("active", muted);
 }
 
 function applyLoop() {
@@ -952,9 +964,8 @@ function onKey(e) {
   switch (k) {
     case "n": stepVideo(1); break;
     case "p": stepVideo(-1); break;
+    /* R re-shuffles the current queue, same action as the Shuffle button. */
     case "r": reshuffle(); break;
-    case "m": toggleMute(); break;
-    case " ": e.preventDefault(); togglePlay(); break;
   }
 }
 
@@ -978,6 +989,7 @@ function clearStorage() {
   currentShuffled = [];
   currentPlaylistLabel = "";
   savedInput = "";
+  lastParsedText = "";
   savedIndex = 0;
   activeIndex = -1;
   errorStreak = 0;
@@ -1003,7 +1015,7 @@ function clearStorage() {
   if (dom.autoplayToggle) dom.autoplayToggle.checked = DEFAULTS.autoplay;
   if (dom.loopToggle) dom.loopToggle.checked = DEFAULTS.loop;
   if (dom.queueFilter) dom.queueFilter.value = "";
-  [dom.prevBtn, dom.nextBtn, dom.playPauseBtn, dom.reshuffleBtn].forEach((b) => {
+  [dom.prevBtn, dom.nextBtn].forEach((b) => {
     if (b) b.disabled = true;
   });
 
@@ -1034,9 +1046,6 @@ function bindEvents() {
   });
   dom.prevBtn.addEventListener("click", () => stepVideo(-1));
   dom.nextBtn.addEventListener("click", () => stepVideo(1));
-  dom.playPauseBtn.addEventListener("click", togglePlay);
-  dom.reshuffleBtn.addEventListener("click", reshuffle);
-  if (dom.muteBtn) dom.muteBtn.addEventListener("click", toggleMute);
   if (dom.clearBtn) dom.clearBtn.addEventListener("click", clearStorage);
 
   dom.queueFilter.addEventListener("input", applyQueueFilter);
